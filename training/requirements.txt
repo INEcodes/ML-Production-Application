@@ -3,3 +3,4 @@ torchvision>=0.17
 datasets>=2.19
 pyyaml>=6.0
 numpy>=1.26
+psutil>=5.9

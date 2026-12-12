@@ -36,7 +36,16 @@ def _export(tmp_path, name, traced, config, extra_files=()):
     traced.save(str(vdir / "model.pt"))
     for src in extra_files:
         (vdir / src.name).write_text(src.read_text())
-    card = {"model_name": name, "version": 1, **serving_spec(name, config)}
+    # Includes the nested evaluation/benchmark blocks export.py now writes, which
+    # serving must tolerate (it only reads labels/preprocessing/test_metrics).
+    card = {
+        "model_name": name,
+        "version": 1,
+        "test_metrics": {"test_accuracy": 0.5, "macro_f1": 0.5},
+        "evaluation": {"per_class": {}, "confusion_matrix": [], "class_order": []},
+        "benchmark": {"batch_sizes": {"1": {"p95_ms": 1.0}}, "hardware": {}},
+        **serving_spec(name, config),
+    }
     (vdir / "metrics.json").write_text(json.dumps(card))
     return Predictor(load_artifact({"MODEL_NAME": name,
                                     "MODEL_LOCAL_DIR": str(tmp_path / "models")}))

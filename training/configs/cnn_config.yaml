@@ -21,3 +21,24 @@ train:
 augmentation:
   random_crop: true
   random_flip: true
+
+evaluation:
+  top_k: 3
+  ece_bins: 15
+
+# CPU timing of the exported model.pt (training/benchmark.py, run by export.py).
+# num_threads: 1 approximates the Always Free VM; raise it to see laptop headroom.
+benchmark:
+  batch_sizes: [1, 8, 32]
+  warmup_iters: 10
+  iters: 100
+  num_threads: 1
+
+# Regression gate (scripts/model_gate.py, run by scripts/push_model.py): a new version
+# fails if it is worse than the serving version by more than these margins.
+gate:
+  max_accuracy_drop: 0.01       # absolute
+  max_macro_f1_drop: 0.01       # absolute
+  max_class_recall_drop: 0.05   # absolute, any single class
+  max_latency_increase: 0.25    # relative, batch-1 p95 (only on matching hardware)
+  max_size_increase: 0.50       # relative, model.pt bytes

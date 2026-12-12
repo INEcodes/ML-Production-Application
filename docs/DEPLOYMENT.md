@@ -39,10 +39,19 @@ On your laptop, with the repo-root `.env` filled from [.env.example](../.env.exa
 
 ```bash
 pip install -r scripts/requirements.txt
-python -m training.export --model cnn          # -> models/cnn/v{n}/
+python -m training.export --model cnn          # -> models/cnn/v{n}/ (evaluates + benchmarks)
 python scripts/push_model.py --model cnn --dry-run
 python scripts/push_model.py --model cnn       # -> models/cnn/v{n}/ in the bucket + latest.json
 ```
+
+`push_model.py` runs a **regression gate** before uploading anything. It compares the new
+`metrics.json` with the version `latest.json` points at: accuracy, macro-F1, per-class recall,
+batch-1 p95 latency and model size. The thresholds are in the `gate:` section of
+`training/configs/<model>_config.yaml`. If the new model is worse beyond those margins, nothing
+is uploaded. Use `--force` to push anyway (the card records `"gate": {"overridden": true}`) or
+`--skip-gate` to skip the comparison. Latency is only enforced when both benchmarks ran on the
+same hardware; otherwise it is shown as a warning. Run the gate locally first with
+`python scripts/model_gate.py --model cnn --new 3 --baseline 2` (or `--baseline remote`).
 
 **The model must be exported with the current `export.py`**, because the server reads
 its preprocessing and labels from `metrics.json`. A model exported before this change
@@ -131,6 +140,18 @@ Interactive docs: `https://<domain>/cnn/docs` (a browser can't send the header, 
 `PROXY_KEY` set use an SSH tunnel instead: `ssh -L 8001:127.0.0.1:8001 <vm>`, then
 `http://localhost:8001/docs`).
 
+**Load test** (`scripts/load_test.py`): sends concurrent `/predict` requests and reports req/s,
+p50/p95/p99 latency and the error rate. Go through the SSH tunnel above so the test bypasses
+nginx and the PROXY_KEY gate, and keep concurrency low on the Always Free instance:
+
+```bash
+ssh -L 8001:127.0.0.1:8001 <vm>
+python scripts/load_test.py --url http://127.0.0.1:8001 --concurrency 2 --requests 100   --max-p95-ms 1000 --max-error-rate 0      # exit code 1 if a threshold is exceeded
+```
+
+Through the public URL instead, add `--header "X-Proxy-Key: <key>"`. Locally against
+`docker compose up`, use `--url http://127.0.0.1:8001`.
+
 ## 5b. Frontend on Vercel (separate from the VM)
 
 The `frontend/` React app (Vite + TypeScript + Tailwind) doesn't run on the Oracle VM,
@@ -173,9 +194,10 @@ npm run build               # typecheck + production build (what Vercel runs)
 **New model** (no image rebuild):
 
 ```bash
-python -m training.train  --model cnn
-python -m training.export --model cnn
-python scripts/push_model.py --model cnn           # prints the new version, e.g. v4
+python -m training.train    --model cnn
+python -m training.evaluate --model cnn            # optional: per-class report + confusion matrix
+python -m training.export   --model cnn            # evaluates + benchmarks into metrics.json
+python scripts/push_model.py --model cnn           # gated; prints the new version, e.g. v4
 ```
 
 Then on the VM:

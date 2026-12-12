@@ -107,6 +107,21 @@ Scripted in `scripts/vm/` and walked through in [DEPLOYMENT.md](DEPLOYMENT.md):
 - [x] Retrain → export → push → redeploy loop and rollback documented in
   [DEPLOYMENT.md](DEPLOYMENT.md)
 
+## Phase 11 � Model testing & benchmarking
+- [x] `training/metrics.py` + `training/evaluate.py`: macro-F1, top-k accuracy, calibration
+  (ECE), per-class precision/recall/F1 and confusion matrix (`--output` writes JSON).
+  `metrics.json` keeps `test_metrics` flat (the frontend renders it) and puts the per-class
+  detail under `evaluation`
+- [x] `training/benchmark.py`: CPU latency (p50/p95/p99) and throughput per batch size,
+  model size, peak RSS and a hardware fingerprint for the exported `model.pt`. `export.py`
+  stores the result as `benchmark` (`--skip-benchmark` to opt out)
+- [x] `scripts/model_gate.py`: regression gate comparing a new card with the promoted one,
+  with thresholds in the configs' `gate:` section. `push_model.py` refuses a worse model
+  unless `--force` is given
+- [x] `scripts/load_test.py`: concurrent `/predict` load test (req/s, latency percentiles,
+  error rate, threshold exit codes)
+- [ ] *(optional)* run `load_test.py` as a post-deploy smoke check from `deploy.sh`
+
 ---
 
 **Next concrete step:** the manual parts of Phase 5 and Phase 9 (OCI bucket, keys, VM),

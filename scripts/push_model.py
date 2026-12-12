@@ -12,6 +12,9 @@ Versioning rules (per CLAUDE.md):
   - metrics.json is uploaded last and acts as the "version is complete" marker.
   - models/<name>/latest.json is a small pointer to the newest version; it is the
     only object ever overwritten (skip with --no-promote).
+  - Regression gate (scripts/model_gate.py): before anything is uploaded the new card
+    is compared with the version latest.json points at; a worse model is refused.
+    --force pushes anyway (recorded in the card), --skip-gate doesn't compare at all.
 
 Credentials come from env vars (or a repo-root .env file, see .env.example):
   OCI_NAMESPACE, OCI_REGION, OCI_BUCKET, OCI_S3_ACCESS_KEY_ID, OCI_S3_SECRET_ACCESS_KEY
@@ -21,6 +24,7 @@ Usage:
     python scripts/push_model.py --model cnn            # push newest local export
     python scripts/push_model.py --model rnn --version 2
     python scripts/push_model.py --model cnn --dry-run  # show the plan, upload nothing
+    python scripts/push_model.py --model cnn --force    # push even if the gate fails
 """
 
 import argparse
@@ -33,6 +37,7 @@ from pathlib import Path
 
 import boto3
 from botocore.config import Config
+from model_gate import compare, format_result, load_thresholds
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REQUIRED_ENV = [
@@ -110,13 +115,31 @@ def prefix_is_empty(s3, bucket: str, prefix: str) -> bool:
     return resp.get("KeyCount", 0) == 0
 
 
-def remote_file_hashes(s3, bucket: str, version_prefix: str) -> dict | None:
+def _get_json(s3, bucket: str, key: str) -> dict | None:
     try:
-        obj = s3.get_object(Bucket=bucket, Key=version_prefix + MARKER_FILE)
+        obj = s3.get_object(Bucket=bucket, Key=key)
     except s3.exceptions.NoSuchKey:
         return None
-    files = json.loads(obj["Body"].read()).get("files", {})
-    return {name: meta.get("sha256") for name, meta in files.items()}
+    return json.loads(obj["Body"].read())
+
+
+def remote_card(s3, bucket: str, version_prefix: str) -> dict | None:
+    return _get_json(s3, bucket, version_prefix + MARKER_FILE)
+
+
+def remote_latest_card(s3, bucket: str, model_prefix: str) -> dict | None:
+    """The card of the version latest.json points at (what MODEL_VERSION=latest serves)."""
+    pointer = _get_json(s3, bucket, model_prefix + "latest.json")
+    if not pointer or "version" not in pointer:
+        return None
+    return remote_card(s3, bucket, f"{model_prefix}v{pointer['version']}/")
+
+
+def remote_file_hashes(s3, bucket: str, version_prefix: str) -> dict | None:
+    card = remote_card(s3, bucket, version_prefix)
+    if card is None:
+        return None
+    return {name: meta.get("sha256") for name, meta in card.get("files", {}).items()}
 
 
 def sha256_of(path: Path) -> str:
@@ -145,6 +168,15 @@ def main():
         help="upload the version but leave latest.json pointing at the old one",
     )
     parser.add_argument("--dry-run", action="store_true")
+    gate = parser.add_mutually_exclusive_group()
+    gate.add_argument(
+        "--force", action="store_true",
+        help="push (and promote) even if the regression gate fails; recorded in the card",
+    )
+    gate.add_argument(
+        "--skip-gate", action="store_true",
+        help="don't compare against the serving version at all",
+    )
     args = parser.parse_args()
 
     load_dotenv(REPO_ROOT / ".env")
@@ -197,6 +229,24 @@ def main():
                 f"local v{local_version} is identical to remote v{existing[-1]} - "
                 "nothing to push"
             )
+
+    if args.skip_gate:
+        print("regression gate: skipped (--skip-gate)")
+    else:
+        baseline = remote_latest_card(s3, bucket, model_prefix)
+        if baseline is None:
+            print("regression gate: no promoted remote version yet - nothing to compare")
+        else:
+            result = compare(card, baseline, load_thresholds(args.model))
+            print(format_result(result, new_label=f"local v{local_version}",
+                                old_label=f"remote v{baseline.get('version')}"))
+            overridden = bool(args.force and not result.passed)
+            card["gate"] = {**result.to_dict(), "overridden": overridden}
+            if not result.passed and not args.force:
+                sys.exit("regression gate failed - nothing uploaded (use --force to override)")
+            if not result.passed:
+                print("regression gate FAILED but --force given - pushing anyway")
+        print()
 
     print(f"bucket:          {bucket}")
     print(f"remote versions: {existing or 'none'}")

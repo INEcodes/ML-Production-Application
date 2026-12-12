@@ -17,6 +17,7 @@ from pathlib import Path
 import torch
 import yaml
 
+from training.benchmark import benchmark_torchscript, format_table
 from training.datasets.cnn_dataset import (
     CIFAR10_CLASSES,
     CIFAR10_IMAGE_SIZE,
@@ -120,6 +121,10 @@ def main():
         "--checkpoint-dir", type=Path, default=Path("artifacts/checkpoints")
     )
     parser.add_argument("--models-dir", type=Path, default=Path("models"))
+    parser.add_argument(
+        "--skip-benchmark", action="store_true",
+        help="don't time the exported model (the push gate then skips latency checks)",
+    )
     args = parser.parse_args()
 
     config_path = args.config or Path(f"training/configs/{args.model}_config.yaml")
@@ -137,14 +142,17 @@ def main():
         )
 
     vocab_dest = None
+    vocab_size = None
     if args.model == "cnn":
         traced, dataset_info = trace_cnn(config, checkpoint_path, device)
-        test_metrics = evaluate_cnn(config, checkpoint_path, device)
+        test_metrics, evaluation = evaluate_cnn(config, checkpoint_path, device)
     else:
         vocab_path = checkpoint_dir / "vocab.json"
-        traced, dataset_info, _vocab = trace_rnn(config, checkpoint_path, vocab_path, device)
-        test_metrics = evaluate_rnn(config, checkpoint_path, vocab_path, device)
+        traced, dataset_info, vocab = trace_rnn(config, checkpoint_path, vocab_path, device)
+        test_metrics, evaluation = evaluate_rnn(config, checkpoint_path, vocab_path, device)
         vocab_dest = vocab_path
+        vocab_size = len(vocab)
+    spec = serving_spec(args.model, config)
 
     model_dir = args.models_dir / args.model
     version = _next_version(model_dir)
@@ -161,10 +169,23 @@ def main():
         "export_format": "torchscript",
         "git_commit": _git_commit_hash(),
         "torch_version": torch.__version__,
+        # Flat scalars only - the frontend renders test_metrics as name -> number.
         "test_metrics": test_metrics,
+        "evaluation": evaluation,
         **dataset_info,
-        **serving_spec(args.model, config),
+        **spec,
     }
+    if not args.skip_benchmark:
+        # Benchmark the saved file (what serving loads), not the in-memory trace.
+        model_path = version_dir / "model.pt"
+        model_card["benchmark"] = benchmark_torchscript(
+            torch.jit.load(str(model_path), map_location="cpu"),
+            spec["preprocessing"],
+            config.get("benchmark"),
+            vocab_size=vocab_size,
+            model_path=model_path,
+        )
+        print(format_table(model_card["benchmark"]))
     (version_dir / "metrics.json").write_text(json.dumps(model_card, indent=2))
 
     print(f"exported {args.model} v{version} -> {version_dir}")

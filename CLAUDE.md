@@ -39,10 +39,15 @@ training/       # local-only, heavy deps (torch, torchvision) — never imported
   datasets/     # Dataset/DataLoader wrappers (+ preprocessing constants export.py ships)
   models/       # cnn.py, rnn.py — plain nn.Module, shape driven by config
   train.py
-  evaluate.py
-  export.py     # checkpoint -> TorchScript + metrics.json (incl. labels + preprocessing spec)
+  evaluate.py   # test-set metrics: accuracy, macro-F1, top-k, ECE, per-class, confusion matrix
+  metrics.py    # pure metric functions used by evaluate.py
+  benchmark.py  # CPU latency/throughput of an exported model.pt (export.py runs it)
+  export.py     # checkpoint -> TorchScript + metrics.json (labels, preprocessing spec,
+                # test_metrics [flat], evaluation [per-class], benchmark)
 scripts/
-  push_model.py # uploads exported model + metadata to OCI Object Storage
+  push_model.py # uploads exported model + metadata to OCI Object Storage (regression-gated)
+  model_gate.py # compares a new metrics.json against the promoted one (thresholds: configs' gate:)
+  load_test.py  # concurrent POST /predict load test against a running container
   deploy.sh     # ssh's into the OCI VM: docker pull + compose up + health/rollback (used by CI)
   vm/           # one-time VM provisioning: setup.sh, nginx site, systemd unit
 serving/        # lightweight deps — never imports training/
