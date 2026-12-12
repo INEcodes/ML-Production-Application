@@ -84,7 +84,9 @@ With `PROXY_KEY` set, nginx answers `/cnn/*` and `/rnn/*` only when the request 
 `/docs`) can't be called directly. Docker's healthchecks and `deploy.sh` talk to the
 containers on `127.0.0.1` and aren't affected. Without `PROXY_KEY` the gate is off.
 
-In `/opt/ml-app/.env`, set `IMAGE=ghcr.io/<github-owner-lowercase>/ml-serving`, the `OCI_*` values and `COMPOSE_PROFILES`. **Only list
+In `/opt/ml-app/.env`, set `IMAGE=ghcr.io/<github-owner-lowercase>/ml-serving` (CI's
+deploy rewrites `IMAGE` and `IMAGE_TAG` on every run, so this only matters for manual
+starts before the first deploy), the `OCI_*` values and `COMPOSE_PROFILES`. **Only list
 models that already have a pushed version**, e.g. `COMPOSE_PROFILES=cnn`. A service with
 no model to load will crash-loop, and the deploy will fail its health check.
 
