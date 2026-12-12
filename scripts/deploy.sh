@@ -10,7 +10,8 @@
 # previous IMAGE_TAG and exits non-zero.
 #
 # One-time VM prerequisites (scripts/vm/setup.sh + docs/DEPLOYMENT.md): Docker + compose,
-# $APP_DIR/.env filled in, and `docker login <region>.ocir.io` done as $VM_USER.
+# $APP_DIR/.env filled in, and - only if the GHCR package is private -
+# `docker login ghcr.io` done as $VM_USER.
 set -euo pipefail
 
 : "${VM_HOST:?set VM_HOST}"

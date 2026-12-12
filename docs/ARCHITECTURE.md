@@ -41,7 +41,7 @@ flowchart TB
         direction TB
         LINT["Lint + Unit Tests<br/>(serving/ only)"]
         BUILD["Build Docker Image"]
-        PUSH["Push to OCIR<br/>(OCI Container Registry)"]
+        PUSH["Push to GHCR<br/>(GitHub Container Registry)"]
         DEPLOY["deploy.sh: SSH into VM<br/>docker compose pull && up -d"]
         LINT --> BUILD --> PUSH --> DEPLOY
     end
@@ -76,8 +76,8 @@ flowchart TB
 | Model loader | Download the pinned model version at container startup | `serving/app/model_loader.py` |
 | Inference API | FastAPI app exposing `/health` and `/predict` | `serving/app/` |
 | Containerization | Reproducible runtime for the serving app only | `serving/Dockerfile`, `serving/docker-compose.yml` |
-| Deploy | SSH into the Always Free VM, pull image from OCIR, restart | `scripts/deploy.sh` |
-| CI/CD | Lint, test, build image, push to OCIR, deploy on merge to `main` | `.github/workflows/ci.yml` |
+| Deploy | SSH into the Always Free VM, pull image from GHCR, restart | `scripts/deploy.sh` |
+| CI/CD | Lint, test, build image, push to GHCR, deploy on merge to `main` | `.github/workflows/ci.yml` |
 
 ## Key design decisions
 

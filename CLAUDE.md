@@ -26,7 +26,9 @@ Phased build-out: [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md).
   container product** (no Cloud Run/App Runner equivalent that's actually free), so
   Docker runs directly on the VM via `docker compose` + a `systemd` unit, not a
   platform-managed deploy.
-- **Registry:** OCI Container Registry (OCIR) — free-tier storage for the serving image.
+- **Registry:** GitHub Container Registry (`ghcr.io/<owner>/ml-serving`), pushed by CI with
+  the built-in `GITHUB_TOKEN`. Not OCIR: it rejects pushes from Free Tier tenancies
+  ("Free tier account is not supported").
 - **TLS/ingress:** Nginx reverse proxy on the VM + Let's Encrypt (the Always Free
   Flexible Load Balancer is an alternative but adds a second moving part — start without
   it).
@@ -101,7 +103,7 @@ writes into `metrics.json`. If you change preprocessing in `training/datasets/`,
   minimal (fastapi, uvicorn, pydantic, and either onnxruntime or torch-cpu) so the
   serving Docker image stays small.
 - **Deploys are a pull, not a push, from OCI's side.** There's no managed platform to
-  hand an image to. CI builds the image, pushes it to OCIR, then SSHes into the Always
+  hand an image to. CI builds the image, pushes it to GHCR, then SSHes into the Always
   Free VM (`scripts/deploy.sh`) to `docker compose pull && docker compose up -d`.
   Secrets (OCI credentials, SSH key) live in GitHub Actions secrets, never in the repo.
 - **The Oracle VM and CI are backend-only.** `frontend/` ships through Vercel's own Git

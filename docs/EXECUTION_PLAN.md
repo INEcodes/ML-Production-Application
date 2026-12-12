@@ -86,8 +86,8 @@ models/<name>/latest.json          # {"version": n} pointer; the only object eve
 - [x] `.github/workflows/ci.yml`:
   1. On PR: `ruff` + all tests
   2. On merge to `main` (once repo variable `DEPLOY_ENABLED=true`): build a
-     `linux/arm64` image, push `:<sha12>` + `:latest` to **OCIR**, authenticated with an
-     OCI auth token
+     `linux/arm64` image, push `:<sha12>` + `:latest` to **GHCR** (`ghcr.io/<owner>/ml-serving`),
+     authenticated with the workflow's `GITHUB_TOKEN` (OCIR rejects Free Tier pushes)
   3. [x] `scripts/deploy.sh` over SSH: copy compose file, set `IMAGE_TAG`, `docker compose
      pull && up -d`, wait for healthchecks, auto-rollback to the previous tag on failure
 
@@ -97,7 +97,7 @@ Scripted in `scripts/vm/` and walked through in [DEPLOYMENT.md](DEPLOYMENT.md):
   open 80/443 (+22 from your IP) in its Security List
 - [x] `scripts/vm/setup.sh`: Docker + Compose plugin, host iptables for 80/443, nginx
   reverse proxy (`nginx-ml-app.conf`), Let's Encrypt via certbot, `ml-app.service`
-- [ ] *(manual)* `/opt/ml-app/.env` on the VM, `docker login` to OCIR, GitHub secrets
+- [ ] *(manual)* `/opt/ml-app/.env` on the VM, GHCR package public (or `docker login ghcr.io`), GitHub secrets
 - [ ] *(manual)* Confirm `/health` and `/predict` end-to-end over HTTPS
 
 ## Phase 10 — Observability & iteration
@@ -107,7 +107,7 @@ Scripted in `scripts/vm/` and walked through in [DEPLOYMENT.md](DEPLOYMENT.md):
 - [x] Retrain → export → push → redeploy loop and rollback documented in
   [DEPLOYMENT.md](DEPLOYMENT.md)
 
-## Phase 11 � Model testing & benchmarking
+## Phase 11 — Model testing & benchmarking
 - [x] `training/metrics.py` + `training/evaluate.py`: macro-F1, top-k accuracy, calibration
   (ECE), per-class precision/recall/F1 and confusion matrix (`--output` writes JSON).
   `metrics.json` keeps `test_metrics` flat (the frontend renders it) and puts the per-class

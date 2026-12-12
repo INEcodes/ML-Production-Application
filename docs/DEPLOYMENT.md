@@ -6,7 +6,7 @@ how to ship updates afterwards. Architecture context: [ARCHITECTURE.md](ARCHITEC
 ```
 laptop: train -> export -> push_model.py ──────────────► OCI Object Storage (models/<name>/v{n}/)
                                                               │ pulled at container start
-GitHub: push to main -> test -> build arm64 image -> OCIR     ▼
+GitHub: push to main -> test -> build image -> GHCR           ▼
                                    └─ deploy.sh (ssh) ─► VM: nginx :443 ─► /cnn/ → cnn container :8001
                                                                         └► /rnn/ → rnn container :8002
 ```
@@ -21,9 +21,8 @@ image doesn't change which model version is served.
 | What | Where | Notes |
 |---|---|---|
 | **Bucket** | Storage → Buckets → Create | Name `ml-models`, Standard tier, **private** (the default). |
-| **Namespace** | Profile menu → Tenancy → *Object storage namespace* | Used in the S3 endpoint and the OCIR image path. |
+| **Namespace** | Profile menu → Tenancy → *Object storage namespace* | Used in the S3 endpoint. |
 | **S3 keys** | Profile → My profile → *Customer secret keys* → Generate | Gives the access key + secret for `OCI_S3_*`. The secret is shown **once**. |
-| **Auth token** | Profile → My profile → *Auth tokens* → Generate | The password for `docker login` to OCIR, both in CI and on the VM. |
 | **VM** | Compute → Instances → Create | Image **Oracle Linux 8/9** (the default; user `opc`) or **Canonical Ubuntu 24.04** (user `ubuntu`); `setup.sh` handles both. The commands below use `ubuntu@`, so substitute `opc@` on Oracle Linux. Preferred shape: **VM.Standard.A1.Flex** (arm64), e.g. 2 OCPU / 12 GB. If you get "out of capacity", retry later or try another availability domain. **VM.Standard.E2.1.Micro** (amd64, 1 OCPU / 1 GB) also works for **one** model: set `COMPOSE_PROFILES=cnn`. `setup.sh` adds 2 GB of swap on small-RAM machines. Assign a public IPv4 and save the SSH key pair. |
 | **Ingress** | VCN → the subnet's Security List → Add ingress rules | TCP 80 and 443 from `0.0.0.0/0`. Restrict TCP 22 to your IP. |
 | **DNS** *(optional)* | Your DNS provider | An A record pointing at the VM's IP. No domain? `<ip-with-dashes>.sslip.io` works with Let's Encrypt. |
@@ -67,7 +66,8 @@ sudo DOMAIN=api.example.com EMAIL=you@example.com PROXY_KEY=<key> bash ~/vm/setu
 exit                                            # log back in so the docker group applies
 ssh ubuntu@<vm-ip>
 cp ~/.env.example /opt/ml-app/.env && chmod 600 /opt/ml-app/.env && nano /opt/ml-app/.env
-docker login <region>.ocir.io -u '<namespace>/<username>'    # password: the auth token
+# Only if the GHCR image is private (see section 4); a public image needs no login:
+# docker login ghcr.io -u <github-user>     # password: a GitHub PAT with read:packages
 ```
 
 `setup.sh` installs Docker and the Compose plugin, nginx and certbot. On Oracle Linux
@@ -84,7 +84,7 @@ With `PROXY_KEY` set, nginx answers `/cnn/*` and `/rnn/*` only when the request 
 `/docs`) can't be called directly. Docker's healthchecks and `deploy.sh` talk to the
 containers on `127.0.0.1` and aren't affected. Without `PROXY_KEY` the gate is off.
 
-In `/opt/ml-app/.env`, set `IMAGE`, the `OCI_*` values and `COMPOSE_PROFILES`. **Only list
+In `/opt/ml-app/.env`, set `IMAGE=ghcr.io/<github-owner-lowercase>/ml-serving`, the `OCI_*` values and `COMPOSE_PROFILES`. **Only list
 models that already have a pushed version**, e.g. `COMPOSE_PROFILES=cnn`. A service with
 no model to load will crash-loop, and the deploy will fail its health check.
 
@@ -94,10 +94,6 @@ Settings → Secrets and variables → Actions:
 
 | Secret | Value |
 |---|---|
-| `OCIR_REGION` | e.g. `us-ashburn-1` (the image goes to `<region>.ocir.io`) |
-| `OCIR_NAMESPACE` | the tenancy namespace |
-| `OCIR_USERNAME` | your OCI username (for identity-domain users, often `oracleidentitycloudservice/<email>`) |
-| `OCIR_AUTH_TOKEN` | the auth token |
 | `VM_HOST` | the VM's public IP or DNS name |
 | `VM_USER` | `ubuntu` |
 | `VM_SSH_KEY` | private key that can SSH into the VM; a dedicated deploy key is best |
@@ -106,19 +102,29 @@ Settings → Secrets and variables → Actions:
 | Variable | Value |
 |---|---|
 | `DEPLOY_ENABLED` | `true`. Until you set it, CI only lints and runs the tests. |
-| `OCIR_REPO` | *(optional)* image repo name, default `ml-serving` |
+| `IMAGE_REPO` | *(optional)* image name on GHCR, default `ml-serving` |
 
 Also create an environment named `production` (Settings → Environments). Add a
 required reviewer there if you want to approve deploys manually.
 
 On every push to `main`, CI tests, builds a multi-arch (`linux/amd64` + `linux/arm64`) image, pushes
-`:<sha12>` and `:latest` to OCIR, then runs [scripts/deploy.sh](../scripts/deploy.sh). That
+`:<sha12>` and `:latest` to `ghcr.io/<owner>/ml-serving`, then runs [scripts/deploy.sh](../scripts/deploy.sh). That
 script copies `docker-compose.yml`, sets `IMAGE_TAG` in the VM's `.env`, pulls and restarts,
 then waits for the Docker healthchecks. **If the new containers aren't healthy within 5
 minutes, it restores the previous `IMAGE_TAG`** and fails the job.
 
-The first push to OCIR creates the repo as private in the root compartment. That's fine,
-because the VM runs `docker login`.
+**Image registry: GHCR, not OCIR.** OCIR rejects pushes from Free Tier tenancies
+("Free tier account is not supported"), so CI pushes to GitHub Container Registry with the
+workflow's built-in `GITHUB_TOKEN`. No registry secrets are needed.
+
+The first push creates the package as **private**. Pick one:
+
+- **Make it public** (simplest): GitHub → your profile → *Packages* → `ml-serving` →
+  *Package settings* → *Change visibility* → Public. The VM then pulls with no login. The
+  image holds no secrets, because models and credentials come from the VM's `.env` and the
+  bucket at runtime.
+- **Keep it private**: create a classic PAT with only `read:packages`, then on the VM run
+  `docker login ghcr.io -u <github-user>` as the deploy user (password = the PAT).
 
 To deploy by hand from your laptop (Git Bash/WSL):
 `VM_HOST=<ip> VM_USER=ubuntu IMAGE_TAG=<tag> SSH_KEY_FILE=~/.ssh/<key> bash scripts/deploy.sh`
@@ -229,5 +235,6 @@ no zero-downtime rollout.
 | Container killed / `OOMKilled` (Micro) | Run only one model (`COMPOSE_PROFILES=cnn`), and check `free -h` shows the swapfile. |
 | 502 from nginx | That service isn't running (`docker compose ps`), or it isn't in `COMPOSE_PROFILES`. |
 | Site unreachable | Is the Security List open for 80/443? Check `sudo iptables -L INPUT -n --line-numbers`: the ACCEPT rules must sit above the REJECT. |
-| `docker compose pull` denied | Run `docker login <region>.ocir.io` on the VM as the deploy user. Auth tokens stay valid until deleted. |
+| `docker compose pull` denied / `unauthorized` | The GHCR package is private: make it public or `docker login ghcr.io` on the VM as the deploy user (section 4). Also check `IMAGE` in `/opt/ml-app/.env` is all lowercase. |
+| CI push fails `denied: permission_denied` | The package exists but isn't linked to this repo: Package settings → *Manage Actions access* → add the repo with **Write**. |
 | Logs | Each line is one JSON object with `request_id`, `latency_ms` and `model_version`. `X-Request-ID` matches nginx's `$request_id`. |

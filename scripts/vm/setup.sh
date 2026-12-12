@@ -180,6 +180,7 @@ cat <<EOF
 
 Done. Remaining one-time steps (as $DEPLOY_USER, after logging out/in for the docker group):
   1. $APP_DIR/.env                 <- serving/.env.example, filled in (chmod 600)
-  2. docker login <region>.ocir.io -u '<namespace>/<username>'   (password = OCI auth token)
+  2. only if the GHCR image is private: docker login ghcr.io -u <github-user>
+     (password = a GitHub PAT with read:packages). A public image needs no login.
   3. first deploy: push to main (CI) or run scripts/deploy.sh from your machine
 EOF
