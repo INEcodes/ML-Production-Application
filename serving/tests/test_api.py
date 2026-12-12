@@ -16,6 +16,40 @@ def test_version_endpoint(cnn_client):
     assert body["labels"] == CNN_LABELS
 
 
+def test_version_without_evaluation_or_benchmark_is_null(cnn_client):
+    # Cards exported before evaluation/benchmarking existed (the fixture is one).
+    body = cnn_client.get("/version").json()
+    assert body["evaluation"] is None
+    assert body["benchmark"] is None
+    assert body["gate"] is None
+
+
+def test_version_exposes_evaluation_benchmark_gate(monkeypatch, tmp_path_factory):
+    import torch
+    from conftest import TinyCNN, _client, _write_version
+
+    root = tmp_path_factory.mktemp("models_full")
+    card = {
+        "model_name": "cnn",
+        "version": 3,
+        "test_metrics": {"test_accuracy": 0.8, "macro_f1": 0.79},
+        "evaluation": {"class_order": CNN_LABELS, "per_class": {}, "confusion_matrix": []},
+        "benchmark": {"batch_sizes": {"1": {"p95_ms": 1.5}}, "hardware": {"num_threads": 1}},
+        "gate": {"passed": True, "baseline_version": 2, "failures": [], "warnings": []},
+        "labels": CNN_LABELS,
+        "preprocessing": {"input_type": "image", "image_size": 32, "channels": 3,
+                          "mean": [0.5] * 3, "std": [0.5] * 3},
+    }
+    traced = torch.jit.trace(TinyCNN().eval(), torch.zeros(1, 3, 32, 32))
+    _write_version(root / "cnn" / "v3", traced, card)
+
+    with _client(monkeypatch, root, "cnn") as c:
+        body = c.get("/version").json()
+    assert body["evaluation"]["class_order"] == CNN_LABELS
+    assert body["benchmark"]["batch_sizes"]["1"]["p95_ms"] == 1.5
+    assert body["gate"]["passed"] is True
+
+
 def test_pinned_version_is_loaded(monkeypatch, model_root):
     from conftest import _client
 

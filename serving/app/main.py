@@ -122,6 +122,9 @@ def version(request: Request):
         git_commit=p.card.get("git_commit"),
         pushed_at=p.card.get("pushed_at"),
         test_metrics=p.card.get("test_metrics"),
+        evaluation=p.card.get("evaluation"),
+        benchmark=p.card.get("benchmark"),
+        gate=p.card.get("gate"),
         image_tag=os.environ.get("IMAGE_TAG"),
     )
 

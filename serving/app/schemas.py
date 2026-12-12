@@ -61,4 +61,9 @@ class VersionResponse(_Model):
     git_commit: str | None = None
     pushed_at: str | None = None
     test_metrics: dict | None = None
+    # From metrics.json, written by training/export.py and scripts/push_model.py. Absent
+    # (null) for versions exported before evaluation/benchmarking existed.
+    evaluation: dict | None = None  # per_class, confusion_matrix, class_order
+    benchmark: dict | None = None  # batch_sizes -> latency, hardware, model_size_bytes
+    gate: dict | None = None  # regression gate result vs the previously promoted version
     image_tag: str | None = None
